@@ -46,11 +46,14 @@ func (s *Server) SetPassword(password string) error {
 }
 
 // signSession returns the cookie value for a session ending at exp.
-func (s *Server) signSession(exp int64) string {
-	key, _ := hex.DecodeString(s.store.Setting(store.SettingSessionKey))
+func (s *Server) signSession(exp int64) (string, error) {
+	key, err := hex.DecodeString(s.store.Setting(store.SettingSessionKey))
+	if err != nil || len(key) == 0 {
+		return "", fmt.Errorf("the session key can't be read")
+	}
 	mac := hmac.New(sha256.New, key)
 	fmt.Fprint(mac, exp)
-	return fmt.Sprintf("%d.%s", exp, hex.EncodeToString(mac.Sum(nil)))
+	return fmt.Sprintf("%d.%s", exp, hex.EncodeToString(mac.Sum(nil))), nil
 }
 
 func (s *Server) loggedIn(r *http.Request) bool {
@@ -63,7 +66,8 @@ func (s *Server) loggedIn(r *http.Request) bool {
 	if err != nil || exp < time.Now().Unix() {
 		return false
 	}
-	return hmac.Equal([]byte(c.Value), []byte(s.signSession(exp)))
+	want, err := s.signSession(exp)
+	return err == nil && hmac.Equal([]byte(c.Value), []byte(want))
 }
 
 func (s *Server) requireLogin(next http.Handler) http.Handler {
@@ -94,7 +98,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(sessionLife)
-	setSessionCookie(w, r, &http.Cookie{Value: s.signSession(exp.Unix()), Expires: exp})
+	value, err := s.signSession(exp.Unix())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	setSessionCookie(w, r, &http.Cookie{Value: value, Expires: exp})
 	writeOK(w)
 }
 

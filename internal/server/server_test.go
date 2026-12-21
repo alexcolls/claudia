@@ -42,8 +42,12 @@ func addAgent(t *testing.T, s *Server, ag store.Agent) store.Agent {
 // get requests a path as the logged-in owner.
 func get(t *testing.T, s *Server, path string) []byte {
 	t.Helper()
+	session, err := s.signSession(time.Now().Unix() + 100)
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.AddCookie(&http.Cookie{Name: cookieName, Value: s.signSession(time.Now().Unix() + 100)})
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
