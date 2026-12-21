@@ -95,12 +95,32 @@ If you offer this to other people rather than running it for yourself, Anthropic
 
 ## Development
 
+You need Go, and for linting [golangci-lint](https://golangci-lint.run), Node and ShellCheck.
+
 ```bash
-go test ./...          # parsers against recorded CLI streams, cost, queue, approvals, auth
-python3 testdata/e2e.py <fake-log> <git-root>    # the whole stack, with no keys and no spend
+make build    # the claudia binary
+make test     # parsers against recorded CLI streams, cost, queue, approvals, auth, installer
+make lint     # Go, JavaScript and shell
+make e2e      # the whole stack in Docker, with no keys and no spend
 ```
 
-`testdata/fakemodel` stands in for the model APIs and a git server, so the real CLIs can run for free. See the top of `testdata/e2e.py` for setup.
+`make e2e` starts a throwaway stack beside any deployment you have, and removes it afterwards. `test/fakemodel` stands in for the model APIs and a git server, so the real CLIs run for free.
+
+| Path | What's there |
+|---|---|
+| `cmd/claudia` | Entry point: reads the configuration and connects the rest |
+| `internal/adapter` | Everything specific to one CLI: its command line and how to read its output |
+| `internal/cost` | Prices, and what a run cost |
+| `internal/store` | The database, and encryption for credentials |
+| `internal/docker` | The docker CLI and the agents' containers |
+| `internal/farm` | Runs, the task queue, budgets, approvals and alerts |
+| `internal/server` | The HTTP API, login, live feed, terminal and approval endpoint |
+| `web` | The browser UI: plain JavaScript modules, with no build step |
+| `test` | End-to-end checks, the installer's checks and the fake model |
+
+`server` uses `farm`, which uses `docker` and `store`, which builds on `cost` and `adapter`. Nothing depends the other way.
+
+To support another CLI, add an adapter to `internal/adapter` with a recorded stream in its `testdata`, a provider to `internal/store/credentials.go`, the CLI's name to `web/js/format.js`, and the CLI itself to `Dockerfile.agent`.
 
 ## License
 

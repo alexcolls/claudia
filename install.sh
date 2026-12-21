@@ -81,7 +81,9 @@ fetch_source() {
 	echo "Downloading Claudia $version"
 	curl -fsSL -o "$tmp" "https://github.com/$REPO/archive/$version.tar.gz" || die "Couldn't download version $version."
 	mkdir -p "$dir"
-	rm -f "$dir"/*.go # a file dropped upstream would otherwise still get compiled
+	# Files dropped upstream would otherwise still get compiled. Up to v0.3 the source was
+	# in the top folder.
+	rm -rf "$dir"/*.go "$dir/cmd" "$dir/internal" "$dir/web"
 	tar -xzf "$tmp" --strip-components=1 -C "$dir"
 	: >"$dir/.claudia-install"
 }

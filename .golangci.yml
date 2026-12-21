@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*github.com/coder/websocket.Conn).CloseNow
+  exclusions:
+    presets: [comments, std-error-handling]
+    rules:
+      # Dev only: it never sees a real request.
+      - path: test/fakemodel/
+        linters: [errcheck]
+      - path: _test\.go
+        linters: [bodyclose, errcheck]
+
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/alexcolls/claudia]
