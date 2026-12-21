@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,6 +143,8 @@ type Stats struct {
 	Mem  string `json:"mem"`
 }
 
+var agentNameRe = regexp.MustCompile(`^claudia-agent-\d+$`)
+
 // AgentStats measures every running agent container.
 func AgentStats(ctx context.Context) ([]Stats, error) {
 	out, err := run(ctx, "stats", "--no-stream", "--format", "{{json .}}")
@@ -151,7 +154,7 @@ func AgentStats(ctx context.Context) ([]Stats, error) {
 	list := []Stats{}
 	for line := range strings.SplitSeq(out, "\n") {
 		var row struct{ Name, CPUPerc, MemUsage string }
-		if json.Unmarshal([]byte(line), &row) == nil && strings.HasPrefix(row.Name, "claudia-agent-") {
+		if json.Unmarshal([]byte(line), &row) == nil && agentNameRe.MatchString(row.Name) {
 			list = append(list, Stats{Name: row.Name, CPU: row.CPUPerc, Mem: row.MemUsage})
 		}
 	}
