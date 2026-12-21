@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""End-to-end check of a running stack: real containers, real CLIs, real git, fake model.
+"""End-to-end checks of a running stack: real containers, real CLIs, real git, fake model.
 
-Costs nothing. Start things first:
-
-  mkdir -p /tmp/g && git init -q --bare -b main /tmp/g/repo.git   # plus one commit on main, adding only seed.txt
-  go run ./testdata/fakemodel -addr 10.77.0.1:9999 -log /tmp/fake.jsonl -git /tmp/g
-  CLAUDIA_PASSWORD=e2e-password CLAUDIA_PORT=18080 docker compose up -d --build
-  python3 testdata/e2e.py /tmp/fake.jsonl /tmp/g
-
-It creates and deletes its own agents and tasks. Point it at a throwaway stack only.
+Run it through run.sh, which starts the stack and removes it afterwards. This creates and
+deletes its own agents and tasks, along with every credential and task it finds.
 """
 import http.cookiejar
 import json
@@ -19,13 +13,18 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("CLAUDIA_URL", "http://127.0.0.1:18080")
-PASSWORD = os.environ.get("CLAUDIA_PASSWORD", "e2e-password")
-FAKE = "http://10.77.0.1:9999"
+# Set by run.sh.
+BASE = os.environ["CLAUDIA_URL"]
+PASSWORD = os.environ["CLAUDIA_PASSWORD"]
+CONTROL = os.environ["E2E_CONTROL"]
+NETWORK = os.environ["E2E_NETWORK"]
+GATEWAY = os.environ["E2E_GATEWAY"]
+AGENT_IMAGE = os.environ["E2E_AGENT_IMAGE"]
+
+FAKE = f"http://{GATEWAY}:9999"
 FAKE_LOG = sys.argv[1]
 GIT_ROOT = sys.argv[2]
 REPO = FAKE + "/git/repo.git"
-CONTROL = "claudia-claudia-1"
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else None
 
 passed, failed = 0, 0
@@ -160,7 +159,7 @@ wire_api = "responses"
 supports_websockets = false
 '''
     sh("docker", "run", "--rm", "-i", "--user", "agent", "--mount", f"type=volume,src={container(ag)},dst=/home/agent",
-       "--entrypoint", "sh", "claudia-agent:latest", "-c", "mkdir -p ~/.codex && cat > ~/.codex/config.toml", input=config, check_rc=True)
+       "--entrypoint", "sh", AGENT_IMAGE, "-c", "mkdir -p ~/.codex && cat > ~/.codex/config.toml", input=config, check_rc=True)
     return ag
 
 
@@ -530,12 +529,12 @@ def main():
         other = new_agent("e2e-other", "claude", c_anthropic, model="claude-sonnet-4-5")
         say(other, "hello")
         idle(other)
-        ip = sh("docker", "inspect", container(other), "--format", '{{(index .NetworkSettings.Networks "claudia-agents").IPAddress}}').stdout.strip()
+        ip = sh("docker", "inspect", container(other), "--format", '{{(index .NetworkSettings.Networks "' + NETWORK + '").IPAddress}}').stdout.strip()
         check("can't reach another agent", run_in(claude, "sh", "-c", f"curl -fsS -m 3 http://{ip}:80/").returncode != 0, ip)
-        code = lambda path, *extra: run_in(claude, "curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", *extra, "http://10.77.0.1:8081" + path).stdout
+        code = lambda path, *extra: run_in(claude, "curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", *extra, f"http://{GATEWAY}:8081{path}").stdout
         check("MCP refuses no token", code("/mcp", "-X", "POST", "-d", "{}") == "401", code("/mcp", "-X", "POST", "-d", "{}"))
         check("no other routes on the agent port", code("/api/state") == "404", code("/api/state"))
-        check("can't reach the UI port from an agent", run_in(claude, "curl", "-fsS", "-m", "3", "http://10.77.0.1:18080/").returncode != 0)
+        check("can't reach the UI port from an agent", run_in(claude, "curl", "-fsS", "-m", "3", f"http://{GATEWAY}:{BASE.rsplit(':', 1)[1]}/").returncode != 0)
         cp = sh("docker", "inspect", CONTROL, "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").stdout.split()
         check("can't reach the control plane directly", all(run_in(claude, "curl", "-fsS", "-m", "3", f"http://{i}:8080/").returncode != 0 for i in cp), cp)
         inspect = sh("docker", "inspect", container(claude)).stdout
@@ -586,7 +585,7 @@ def main():
         sess = agent_state(claude)["session"]
         run_in(claude, "sh", "-c", "echo kept > ~/kept-on-volume; echo gone > /tmp/gone-with-container")
         before = sh("docker", "inspect", container(claude), "--format", "{{.Id}}").stdout
-        sh("docker", "build", "-t", "claudia-agent:latest", "--label", "e2e=" + str(time.time()), "-", input="FROM claudia-agent:latest\n", check_rc=True)
+        sh("docker", "build", "-t", AGENT_IMAGE, "--label", "e2e=" + str(time.time()), "-", input=f"FROM {AGENT_IMAGE}\n", check_rc=True)
         say(claude, "after the image changes")
         idle(claude)
         check("a changed image recreates the container", sh("docker", "inspect", container(claude), "--format", "{{.Id}}").stdout != before)
