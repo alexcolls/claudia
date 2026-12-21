@@ -80,7 +80,8 @@ func serve(ctx context.Context, cfg config, srv *server.Server) error {
 		}
 		ui.Addr = ":443"
 		ui.TLSConfig = &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1", "acme-tls/1"}}
-		go func() { errs <- http.ListenAndServe(":80", certs.HTTPHandler(nil)) }()
+		redirect := &http.Server{Addr: ":80", Handler: certs.HTTPHandler(nil), ReadHeaderTimeout: 10 * time.Second}
+		go func() { errs <- redirect.ListenAndServe() }()
 		go func() { errs <- ui.ListenAndServeTLS("", "") }()
 		log.Printf("serving https://%s", cfg.domain)
 	}
