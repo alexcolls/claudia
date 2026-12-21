@@ -174,9 +174,12 @@ var ErrCredentialInUse = errors.New("an agent or a pending task still uses this 
 
 // DeleteCredential deletes a credential nothing uses.
 func (s *Store) DeleteCredential(id int64) error {
-	var used int
-	if s.db.QueryRow(`SELECT 1 FROM agents WHERE credential_id=?
-		UNION SELECT 1 FROM tasks WHERE git_credential_id=? AND status IN (?,?) LIMIT 1`, id, id, TaskQueued, TaskRunning).Scan(&used) == nil {
+	var used bool
+	if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents WHERE credential_id=?)
+		OR EXISTS(SELECT 1 FROM tasks WHERE git_credential_id=? AND status IN (?,?))`, id, id, TaskQueued, TaskRunning).Scan(&used); err != nil {
+		return err
+	}
+	if used {
 		return ErrCredentialInUse
 	}
 	_, err := s.db.Exec(`DELETE FROM credentials WHERE id=?`, id)
