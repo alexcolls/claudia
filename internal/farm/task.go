@@ -10,6 +10,10 @@ import (
 	"github.com/alexcolls/claudia/internal/store"
 )
 
+// gitLimit is how long each git step gets. They can't share a deadline, because the run
+// between them can wait hours for an approval.
+const gitLimit = 30 * time.Minute
+
 // attempt is one try at a task: checkout, run, commit, push.
 type attempt struct {
 	farm  *Farm
@@ -22,10 +26,7 @@ func (f *Farm) runTask(t store.Task, ag store.Agent, s *slot) {
 	defer f.release(s)
 	t.Attempts++ // as StartTask just recorded
 	a := attempt{farm: f, slot: s, task: t, agent: ag}
-	// Bounded by the run limit plus time for git.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(ag.RunLimitSec)*time.Second+30*time.Minute)
-	defer cancel()
-	if err := a.run(ctx); err != nil {
+	if err := a.run(); err != nil {
 		status, why, _ := taskAfterRun(t, outcome{err: err.Error()})
 		f.addError(ag.ID, 0, fmt.Sprintf("Task %d: %s", t.ID, why))
 		a.finish(status, why, false)
@@ -34,9 +35,9 @@ func (f *Farm) runTask(t store.Task, ag store.Agent, s *slot) {
 
 // run carries out the attempt and records how it ended. An error means something around
 // the CLI's run failed, and is left for the caller to record.
-func (a *attempt) run(ctx context.Context) error {
+func (a *attempt) run() error {
 	f, t := a.farm, &a.task
-	if err := f.agents.Ensure(ctx, a.agent.ID); err != nil {
+	if err := f.agents.Ensure(context.Background(), a.agent.ID); err != nil {
 		return fmt.Errorf("starting the container: %w", err)
 	}
 	if a.agent.Subscription() {
@@ -51,6 +52,8 @@ func (a *attempt) run(ctx context.Context) error {
 		return err
 	}
 	git := func(script string, args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
+		defer cancel()
 		return gitExec(ctx, a.agent.ID, secrets.Env["GIT_TOKEN"], script, args...)
 	}
 	start, merge, err := a.startPoint()
