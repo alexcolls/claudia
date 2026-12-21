@@ -191,12 +191,7 @@ func (r *run) wait(cmd *exec.Cmd) (exitCode int, stderr string, err error) {
 	if stop := r.slot.setActive(true); stop != "" { // stopped between the reservation and now
 		go func() {
 			time.Sleep(time.Second) // the pid file is written as the process starts
-			r.slot.signal("INT")
-			select {
-			case <-r.slot.done:
-			case <-time.After(stopGrace):
-				r.slot.signal("TERM")
-			}
+			r.slot.terminate()
 		}()
 	}
 	r.follow(stdout)
