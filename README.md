@@ -11,7 +11,15 @@ One owner per deployment. Claudia is an independent project, not made or endorse
 
 ## Quick start
 
-You need a server with Docker and Compose.
+You need a server with Docker. On Linux, macOS or Windows (from Git Bash or WSL), run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alexcolls/claudia/main/install.sh | sh
+```
+
+The installer downloads the newest release to `~/.claudia`, generates a password and shows it once, then builds and starts Claudia with Compose. To pass options, add them after `sh -s --`, for example `sh -s -- --domain farm.example.com`. It takes `--dir`, `--port`, `--domain`, `--version` and, on Linux, `--install-docker`.
+
+Or run it from a clone, which tracks `main` rather than a release:
 
 ```bash
 git clone https://github.com/alexcolls/claudia && cd claudia
@@ -22,7 +30,7 @@ Claudia listens on `127.0.0.1:8080`. Keep that private and reach it through one 
 
 - **Tailscale or an SSH tunnel:** nothing else to set up.
 - **Your own reverse proxy:** terminate TLS there.
-- **Built-in HTTPS:** point a domain at the server, open ports 80 and 443, and run:
+- **Built-in HTTPS:** point a domain at the server, open ports 80 and 443, and pass `--domain` to the installer. From a clone, run:
   ```bash
   CLAUDIA_DOMAIN=farm.example.com CLAUDIA_PASSWORD='...' \
     docker compose -f compose.yaml -f compose.https.yaml up -d --build
@@ -79,11 +87,14 @@ If you offer this to other people rather than running it for yourself, Anthropic
 
 ## Backups and upgrades
 
+- **Upgrade** by running the installer again, which keeps your password and settings. In a clone, run `git pull`, then `docker compose up -d --build`.
 - **Back up** the `claudia-data` volume. It holds the database and `master.key`, which decrypts your credentials. Keep the two apart if your backups leave the server.
 - **Agents' files** live in volumes named `claudia-agent-<id>`. Deleting an agent deletes its volume.
 - **CLI versions** are pinned in `Dockerfile.agent`. Change them there and run `docker compose up -d --build`. Agent containers are recreated on their next run, and their home volumes are kept.
 
 ## Configuration
+
+Set these in `.env`, next to `compose.yaml`. The installer writes that file for you.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -121,6 +132,10 @@ make e2e      # the whole stack in Docker, with no keys and no spend
 `server` uses `farm`, which uses `docker` and `store`, which builds on `cost` and `adapter`. Nothing depends the other way.
 
 To support another CLI, add an adapter to `internal/adapter` with a recorded stream in its `testdata`, a provider to `internal/store/credentials.go`, the CLI's name to `web/js/format.js`, and the CLI itself to `Dockerfile.agent`.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
